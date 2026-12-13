@@ -57,6 +57,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     # Image editing (png, svg, webp etc)
     imagemagick librsvg2-bin webp inkscape \
+    # For Android debug connection
+    adb \
     # Fonts
     fontconfig fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
@@ -93,9 +95,9 @@ COPY --from=gitlab/glab:latest /usr/bin/glab /usr/local/bin/glab
 #     && rm forgejo-cli-x86_64-linux.tar.gz 
 
 # Install GO
-RUN curl -OL https://golang.org/dl/go1.27.3.linux-amd64.tar.gz && \
-    tar -C /usr/local -xzf go1.26.0.linux-amd64.tar.gz && \
-    rm go1.27.3.linux-amd64.tar.gz
+RUN curl -OL https://golang.org/dl/go1.27.4.linux-amd64.tar.gz && \
+    tar -C /usr/local -xzf go1.27.4.linux-amd64.tar.gz && \
+    rm go1.27.4.linux-amd64.tar.gz
 
 ENV GOPATH="/home/${USERNAME}/go"
 ENV PATH="${GOPATH}/bin:/usr/local/go/bin:${PATH}"
@@ -242,13 +244,13 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh", "/bin/bash", "-c", "nanobot webui"]
 #  - Exec into the container with docker exec -it hapi-agent bash
 #  - Then run `opencode auth login` once and persist ~/.local/share/opencode to keep Copilot login.
 
-FROM base AS hapi-agent
+# FROM base AS hapi-agent
 
-RUN bun install -g opencode-ai && bun install -g @twsxtd/hapi
+# RUN bun install -g opencode-ai && bun install -g @twsxtd/hapi
 
-EXPOSE 8146
+# EXPOSE 8146
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh", "/bin/bash", "-lc", "export HAPI_LISTEN_HOST=0.0.0.0 HAPI_LISTEN_PORT=8146 HAPI_API_URL=http://127.0.0.1:8146; cd \"$HOME/ai-workdir\"; hapi hub & hub_pid=$!; until curl -fsS http://127.0.0.1:8146/health > /dev/null; do if ! kill -0 \"$hub_pid\" 2>/dev/null; then wait \"$hub_pid\"; exit $?; fi; sleep 1; done; hapi runner start --workspace-root /home/ai/ai-workdir ; wait \"$hub_pid\""]
+# ENTRYPOINT ["/usr/local/bin/entrypoint.sh", "/bin/bash", "-lc", "export HAPI_LISTEN_HOST=0.0.0.0 HAPI_LISTEN_PORT=8146 HAPI_API_URL=http://127.0.0.1:8146; cd \"$HOME/ai-workdir\"; hapi hub & hub_pid=$!; until curl -fsS http://127.0.0.1:8146/health > /dev/null; do if ! kill -0 \"$hub_pid\" 2>/dev/null; then wait \"$hub_pid\"; exit $?; fi; sleep 1; done; hapi runner start --workspace-root /home/ai/ai-workdir ; wait \"$hub_pid\""]
 
 #
 # Paseo & Pi & OpenCode
@@ -264,13 +266,20 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh", "/bin/bash", "-lc", "export HAPI_LIS
 #
 # Piclaw
 #
+
 FROM base AS piclaw-agent
 
-ARG PICLAW_VERSION=v3.3.4
-RUN bun install -g "github:rcarmo/piclaw#${PICLAW_VERSION}"
+ARG PICLAW_VERSION=v4.0.7
+RUN git clone --depth 1 --branch "$PICLAW_VERSION" \
+      https://github.com/rcarmo/piclaw.git /home/ai/piclaw \
+    && cd /home/ai/piclaw \
+    && bun install --production --frozen-lockfile \
+    && bun runtime/src/index.ts --version
 
 EXPOSE 8161
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh", "/bin/bash", "-lc", "export PICLAW_WORKSPACE=\"$HOME/ai-workdir\" PICLAW_WEB_HOST=0.0.0.0 PICLAW_WEB_PORT=8161; cd \"$HOME/ai-workdir\"; piclaw --host 0.0.0.0 --port 8161"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh", "/bin/bash", "-lc", "exec bun /home/ai/piclaw/runtime/src/index.ts --workspace \"$HOME/ai-workdir\" --host 0.0.0.0 --port 8161"]
+
+
 
 
